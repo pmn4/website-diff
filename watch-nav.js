@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * Watch a website for changes; alert and open browser when diff detected.
- * Uses Playwright (headless browser) to capture JS-rendered content.
+ * Uses your installed Google Chrome (headless) to capture JS-rendered content.
  * ~Nas (probably): "I never sleep, cause sleep is the cousin of fetch"
  */
 
-import { chromium } from "playwright";
+import puppeteer from "puppeteer-core";
+import { accessSync, constants as fsConstants } from "fs";
 import { createHash } from "crypto";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { resolve, dirname } from "path";
@@ -206,11 +207,44 @@ function displayHost(url) {
 }
 
 // -----------------------------------------------------------------------------
-// Extract content from page using Playwright
+// Resolve Google Chrome binary (stays on your Chrome update channel; no bundled browser)
+// Override with CHROME_PATH when Chrome lives somewhere else.
 // -----------------------------------------------------------------------------
-async function extractWithPlaywright(opts) {
+const MACOS_CHROME_CANDIDATES = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+];
+
+function resolveChromeExecutable() {
+  const fromEnv = process.env.CHROME_PATH?.trim();
+  if (fromEnv) {
+    accessSync(fromEnv, fsConstants.X_OK);
+    return fromEnv;
+  }
+  for (const candidate of MACOS_CHROME_CANDIDATES) {
+    try {
+      accessSync(candidate, fsConstants.X_OK);
+      return candidate;
+    } catch {
+      /* try next path */
+    }
+  }
+  throw new Error(
+    "Google Chrome not found. Install Chrome or set CHROME_PATH to your Chrome binary."
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Extract content from page using headless Chrome (CDP via puppeteer-core)
+// -----------------------------------------------------------------------------
+async function extractWithChrome(opts) {
   const { url, selector, script, evalSpec, waitMs, timeout, headless } = opts;
-  const browser = await chromium.launch({ headless });
+  const executablePath = resolveChromeExecutable();
+  const browser = await puppeteer.launch({
+    executablePath,
+    headless: headless ? true : false,
+    args: ["--no-first-run", "--no-default-browser-check"],
+  });
   const page = await browser.newPage();
 
   try {
@@ -234,11 +268,7 @@ async function extractWithPlaywright(opts) {
 
     if (script || evalSpec) {
       // Custom script/eval mode: wait for network idle, then run extraction
-      await page.waitForLoadState("networkidle").catch(() => {});
-      if (waitMs > 0) {
-        // waitMs already applied above; if we got here without selector, waitMs might not have run
-        // Actually we did run waitMs above. Good.
-      }
+      await page.waitForNetworkIdle({ idleTime: 500, timeout }).catch(() => {});
 
       let content;
       if (script) {
@@ -323,14 +353,19 @@ async function main() {
     // Don't pre-fill selector — we always prompt for it with config.selector as default
   }
 
-  // Track whether we need to prompt (any option missing from CLI)
+  // Interactive prompts only when URL or extraction spec is missing from CLI.
+  // Optional tuning flags (--interval, --wait-ms, --timeout, --headless) fall back
+  // to saved config or DEFAULTS when omitted — no mid-run questions.
+  const hasExtractionSpec = Boolean(opts.selector || opts.script || opts.eval);
+  const cliComplete = Boolean(opts.url && hasExtractionSpec);
   const needsPrompts =
-    !opts.url ||
-    (!opts.selector && !opts.script && !opts.eval) ||
-    opts.interval === 0 ||
-    opts.waitMs === -1 ||
-    opts.timeout === -1 ||
-    opts.headless === null;
+    !cliComplete &&
+    (!opts.url ||
+      !hasExtractionSpec ||
+      opts.interval === 0 ||
+      opts.waitMs === -1 ||
+      opts.timeout === -1 ||
+      opts.headless === null);
 
   let useAllDefaults = false;
 
@@ -454,7 +489,7 @@ async function main() {
 
     let content;
     try {
-      content = await extractWithPlaywright(opts);
+      content = await extractWithChrome(opts);
     } catch (err) {
       console.error(
         `[${new Date().toISOString().replace("T", " ").slice(0, 19)}] Check #${check_num}: fetch/extract failed - ${err.message}`

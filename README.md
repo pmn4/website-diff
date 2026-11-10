@@ -2,11 +2,11 @@
 
 Watch a website for changes; get alerted (and have the browser opened) when a diff is detected.
 
-Uses [Playwright](https://playwright.dev/) to capture JS-rendered content—so it works with single-page apps, lazy-loaded menus, and other dynamic pages that `curl` + `htmlq` would miss.
+Uses your installed **Google Chrome** in headless mode to capture JS-rendered content—so it works with single-page apps, lazy-loaded menus, and other dynamic pages that `curl` + `htmlq` would miss. Chrome stays current through the same updates you get for daily browsing (no separate browser download).
 
 ## How it works
 
-1. **Fetch** the page in a headless Chromium browser
+1. **Fetch** the page in headless Google Chrome
 2. **Extract** content via CSS selector, custom script, or inline `eval`
 3. **Compare** with the previous run’s snapshot for that URL + extraction spec
 4. **Loop** every N seconds until a change is detected
@@ -15,13 +15,15 @@ Uses [Playwright](https://playwright.dev/) to capture JS-rendered content—so i
 ## Requirements
 
 - **Node.js** (v18+)
-- **macOS** (uses `open` and `osascript` for alerts; Linux/Windows users would need to adjust the alert/browser commands)
+- **Google Chrome** (standard macOS install at `/Applications/Google Chrome.app`)
+- **macOS** (uses `open` and `osascript` for alerts; Linux/Windows users would need to adjust Chrome path and alert/browser commands)
+
+Set `CHROME_PATH` if Chrome is not in the default location.
 
 ## Installation
 
 ```bash
 npm install
-npx playwright install chromium
 ```
 
 ## Usage
