@@ -322,9 +322,14 @@ function showAlert(host) {
 // -----------------------------------------------------------------------------
 // Build the full command-line string for echo (so user can copy for next run)
 // -----------------------------------------------------------------------------
+function shellQuoteArg(s) {
+  return `"${String(s).replace(/"/g, '\\"')}"`;
+}
+
 function buildCommandLine(opts) {
   const argv = ["node", "watch-nav.js"];
-  if (opts.url) argv.push(opts.url);
+  // Always quote URL so pasted command lines keep query strings intact (&, ?, etc.)
+  if (opts.url) argv.push(shellQuoteArg(opts.url));
   if (opts.selector && !opts.script && !opts.eval) argv.push(opts.selector);
   if (opts.script) argv.push("--script", opts.script);
   if (opts.eval) argv.push("--eval", opts.eval);
@@ -332,9 +337,14 @@ function buildCommandLine(opts) {
   argv.push("--wait-ms", String(opts.waitMs ?? DEFAULTS.waitMs));
   argv.push("--timeout", String(opts.timeout || DEFAULTS.timeout));
   argv.push("--headless", opts.headless === false ? "false" : "true");
-  // Simple shell-escaping for args that might need it
+  // Quote args that break when pasted into zsh/bash (e.g. & in query strings)
+  // One ampersand in the URL — shell thinks you meant background; quote the whole thing
+  // ~Nas (probably)
   return argv
-    .map((a) => (/\s|["'$]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a))
+    .map((a) => {
+      if (/^".*"$/.test(a)) return a;
+      return /\s|["'&$|;&<>()]/.test(a) ? shellQuoteArg(a) : a;
+    })
     .join(" ");
 }
 
